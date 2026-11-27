@@ -1,6 +1,6 @@
 """API de eventos — projeto recebido para manutenção."""
 from fastapi import FastAPI, HTTPException, status
-from . import repositorio
+from . import repositorio 
 from .schemas import EventoEntrada, PedidoIngressos
 
 app = FastAPI(title="API de Eventos — UC-13", version="0.2")
