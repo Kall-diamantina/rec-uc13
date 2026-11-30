@@ -5,12 +5,24 @@ from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parents[1]
 CAMINHO_BANCO = Path(os.environ.get(
-    "UC13_DB_PATH", str(RAIZ / "dados" / ".db")
+    "UC13_DB_PATH", str(RAIZ / "dados" / "eventos.db")
 ))
 
 def conectar():
+    print("Verificando conexão...")
     conexao = sqlite3.connect(CAMINHO_BANCO)
     conexao.row_factory = sqlite3.Row
+    
+    try:
+        print("Adicionando a coluna Ingressos...")
+        conexao.execute("ALTER TABLE eventos ADD COLUMN ingressos_vendidos INTEGER NOT NULL DEFAULT 0")
+        conexao.commit()
+    except sqlite3.OperationalError:
+        print("Coluna ingresso já existe no banco! Não foi feita nenhuma alteração.")
+        # Se a coluna já existir, o SQLite dá esse erro; o 'pass' ignora e segue normal
+        pass
+    
+    print("Conexão realizada com sucesso!")
     return conexao
 
 def listar_eventos():
@@ -18,9 +30,7 @@ def listar_eventos():
     try:
         linhas = conexao.execute(
             """SELECT id, nome, capacidade, ingressos_vendidos
-               FROM eventos
-               WHERE capacidade >= 50
-               ORDER BY id"""
+               FROM eventos ORDER BY id"""  
         ).fetchall()
         return [dict(linha) for linha in linhas]
     finally:
@@ -52,15 +62,53 @@ def criar_evento(nome: str, capacidade: int):
 def registrar_ingressos(evento_id: int, quantidade: int):
     conexao = conectar()
     try:
-        conexao.execute(
-            "UPDATE eventos SET ingressos_vendidos = ingressos_vendidos + ? WHERE id = ?",
-            (quantidade, evento_id),
+        cursor = conexao.execute(
+            """UPDATE eventos
+               SET ingressos_vendidos = ingressos_vendidos + ?
+               WHERE id = ?
+               AND ingressos_vendidos + ? <= capacidade""",
+            (quantidade, evento_id, quantidade),
         )
+ 
+        if cursor.rowcount == 0:
+            return None
+ 
         conexao.commit()
+ 
         linha = conexao.execute(
-            "SELECT id, nome, capacidade, ingressos_vendidos FROM eventos WHERE id = ?",
+            """SELECT id, nome, capacidade, ingressos_vendidos
+               FROM eventos WHERE id = ?""",
             (evento_id,),
         ).fetchone()
+ 
         return dict(linha) if linha is not None else None
+    finally:
+        conexao.close()
+
+def consultar_disponibilidade(evento_id: int):
+    evento = buscar_evento(evento_id)
+    if evento is None:
+        return None
+ 
+    return {
+        "evento_id": evento["id"],
+        "nome": evento["nome"],
+        "capacidade": evento["capacidade"],
+        "ingressos_vendidos": evento["ingressos_vendidos"],
+        "vagas_disponiveis": evento["capacidade"] - evento["ingressos_vendidos"],
+    }
+ 
+ 
+def listar_mais_vendidos(limite: int = 3):
+    conexao = conectar()
+    try:
+        linhas = conexao.execute(
+            """SELECT id, nome, capacidade, ingressos_vendidos
+               FROM eventos
+               ORDER BY ingressos_vendidos DESC, id ASC
+               LIMIT ?""",
+            (limite,),
+        ).fetchall()
+        return [dict(linha) for linha in linhas]
     finally:
         conexao.close()
